@@ -19,16 +19,29 @@ export default function Home() {
   const [aiRecap,setAiRecap] = useState<{profile:{type:string;analysis:string};letter:string;comments?:{tone:string|null;time:string|null;style?:string|null}}|null>(null); const [aiBusy,setAiBusy] = useState(false);
   const [showQr,setShowQr] = useState(false); const [shareUrl,setShareUrl] = useState(""); const [shareBusy,setShareBusy] = useState(false);
   const resultRef = useRef<HTMLElement>(null);
-  const [period,setPeriod] = useState<Period>("year"); const [showCards,setShowCards] = useState(false);
+  const period = "year" as Period; const [progress,setProgress] = useState(""); const [showCards,setShowCards] = useState(false);
   const periodLabel = period==="today" ? "오늘 해커톤" : "2026년";
   useEffect(()=>{setLocalHistoryAvailable(["localhost","127.0.0.1"].includes(location.hostname));},[]);
   async function importFiles(list: FileList|null) {
     if(!list?.length) return;
     setBusy(true); setError("");
     try {
-      const files=Array.from(list).filter(f=>f.name.endsWith(".jsonl"));
-      if(!files.length) throw new Error("선택한 폴더에서 .jsonl 세션 파일을 찾지 못했어요.");
-      const messages=dropAutomated((await Promise.all(files.map(async f=>parseSessionJsonl(await f.text(),f.webkitRelativePath||f.name)))).flat());
+      // Codex compresses older sessions to .jsonl.zst, so read both.
+      const files=Array.from(list).filter(f=>f.name.endsWith(".jsonl")||f.name.endsWith(".jsonl.zst"));
+      if(!files.length) throw new Error("선택한 폴더에서 Codex 세션 파일(.jsonl, .jsonl.zst)을 찾지 못했어요.");
+      const {decompress}=await import("@/lib/vendor/fzstd");
+      const decoder=new TextDecoder();
+      const collected:ReturnType<typeof parseSessionJsonl>=[];
+      for(let i=0;i<files.length;i++){
+        const f=files[i];
+        if(i%25===0){setProgress(`${i.toLocaleString()} / ${files.length.toLocaleString()}개 읽는 중…`);await new Promise(r=>setTimeout(r,0));}
+        try{
+          const raw=f.name.endsWith(".zst")?decoder.decode(decompress(new Uint8Array(await f.arrayBuffer()))):await f.text();
+          for(const m of parseSessionJsonl(raw,f.webkitRelativePath||f.name)) if(m.role==="user") collected.push(m);
+        }catch{/* skip unreadable files */}
+      }
+      setProgress("");
+      const messages=dropAutomated(collected);
       const parsedRequests=messages.filter(m=>m.role==="user");
       const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
       const selected=messages.filter(m=>isInPeriod(m.timestamp,period,timeZone));
@@ -49,8 +62,8 @@ export default function Home() {
     <header className="mx-auto flex max-w-6xl items-center justify-between"><div className="text-xs font-bold tracking-[.24em] text-violet-200">CODEX <span className="text-white">WRAPPED</span></div><button onClick={()=>setShowQr(true)} className="rounded-full border border-white/15 px-4 py-2 text-xs font-semibold text-white/80 hover:bg-white/10">📱 QR 크게 보기</button></header>{showQr&&<div role="dialog" aria-modal="true" onClick={()=>setShowQr(false)} className="fixed inset-0 z-[60] flex cursor-zoom-out flex-col items-center justify-center bg-[#0b0912]/95 p-8 backdrop-blur"><p className="text-sm font-semibold tracking-[.3em] text-violet-200">CODEX WRAPPED 2026</p><h2 className="mt-4 text-center text-4xl font-black md:text-6xl">내 Codex 연말정산 만들기</h2><div className="mt-10 rounded-[2rem] bg-white p-6 shadow-2xl shadow-violet-500/30"><img src={qrImageUrl} alt="Codex Wrapped QR 코드" className="block h-[min(60vh,520px)] w-[min(60vh,520px)] [image-rendering:pixelated]"/></div><p className="mt-8 text-3xl font-bold text-violet-100 md:text-4xl">{publicSiteUrl.replace(/^https?:\/\//,"").replace(/\/$/,"")}</p><p className="mt-3 text-white/55">노트북에서 열어야 Codex 기록을 불러올 수 있어요 · 화면을 누르면 닫혀요</p></div>}
     <section className="mx-auto grid max-w-6xl gap-14 py-20 md:grid-cols-[1.1fr_.9fr] md:py-28">
       <div className="flex flex-col justify-center"><p className="mb-5 text-sm font-semibold tracking-[.22em] text-violet-300">A YEAR IN PROMPTS &amp; BUILDS</p><h1 className="text-5xl font-semibold leading-[1.05] tracking-tight md:text-7xl">올해, 당신은<br/>Codex와 <span className="text-violet-300">무엇을</span><br/>만들었나요?</h1><p className="mt-7 max-w-lg text-base leading-7 text-white/60">내 컴퓨터의 Codex 세션 기록으로 2026년의 작업 습관을 돌아보세요. 원본 기록은 이 기기에서 읽고 분석합니다.</p>
-      <div className="mt-9 inline-flex w-fit rounded-full border border-white/15 p-1 text-sm">{(["year","today"] as const).map(p=><button key={p} onClick={()=>setPeriod(p)} className={`rounded-full px-4 py-2 transition ${period===p?"bg-white text-black":"text-white/60 hover:text-white"}`}>{p==="year"?"2026 연말정산":"오늘 해커톤 정산"}</button>)}</div>
-      <div className="mt-4 flex flex-wrap gap-3"><button onClick={()=>input.current?.click()} disabled={busy} className="rounded-xl bg-violet-300 px-6 py-4 font-semibold text-[#171020] transition hover:bg-violet-200 disabled:opacity-60">{busy?"기록을 읽는 중…":"JSONL 폴더 선택하기"}</button>{localHistoryAvailable&&<button onClick={()=>void importLocalHistory()} disabled={busy} className="rounded-xl border border-white/20 px-5 py-4 text-sm hover:bg-white/10 disabled:opacity-50">{busy?"기록을 읽는 중…":"이 Mac의 Codex 기록 불러오기 ↗"}</button>}<input ref={input} type="file" multiple hidden onChange={e=>void importFiles(e.target.files)} {...({webkitdirectory:"",directory:""} as React.InputHTMLAttributes<HTMLInputElement>)}/></div>
+      
+      <div className="mt-9 flex flex-wrap gap-3"><button onClick={()=>input.current?.click()} disabled={busy} className="rounded-xl bg-violet-300 px-6 py-4 font-semibold text-[#171020] transition hover:bg-violet-200 disabled:opacity-60">{busy?(progress||"기록을 읽는 중…"):"sessions 폴더 선택하기"}</button>{localHistoryAvailable&&<button onClick={()=>void importLocalHistory()} disabled={busy} className="rounded-xl border border-white/20 px-5 py-4 text-sm hover:bg-white/10 disabled:opacity-50">{busy?"기록을 읽는 중…":"이 Mac의 Codex 기록 불러오기 ↗"}</button>}<input ref={input} type="file" multiple hidden onChange={e=>void importFiles(e.target.files)} {...({webkitdirectory:"",directory:""} as React.InputHTMLAttributes<HTMLInputElement>)}/></div>
       <p className="mt-4 max-w-lg text-xs leading-5 text-white/40">Codex CLI 기록은 <code className="text-white/60">~/.codex/sessions</code> 폴더에 있어요. 맥 파일 선택 창에서 <b className="text-white/60">Cmd + Shift + .</b> 을 누르면 숨김 폴더가 보입니다. JSONL 폴더 선택은 로컬 내보내기 기록용입니다. Mac에서 로컬 개발 서버를 열었다면 두 번째 버튼이 Codex 데스크톱 기록을 직접 읽습니다. 원본은 이 기기 밖으로 보내지 않습니다.</p>{error&&<p role="alert" className="mt-4 text-sm text-rose-300">{error}</p>}</div>
       <div className="relative flex min-h-[390px] items-center justify-center"><div className="absolute h-72 w-72 rounded-full bg-violet-500/20 blur-3xl"/>{!stats?<QrPanel/>:<div className="relative w-full max-w-md rotate-2 rounded-[2rem] border border-white/15 bg-[#191526]/90 p-7 shadow-2xl shadow-violet-950/40"><div className="flex justify-between text-xs tracking-widest text-white/45"><span>YOUR CODEX YEAR</span><span>2026</span></div><div className="my-12"><div className="text-sm text-violet-200">YOU SHOWED UP</div><div className="mt-2 text-6xl font-bold">{stats?stats.activeDays.toLocaleString():"—"}<span className="ml-3 text-lg font-normal text-white/50">days</span></div></div><div className="grid grid-cols-2 gap-3"><Mini label="SESSIONS" value={stats?.sessions.toLocaleString()??"—"}/><Mini label="YOUR PROMPTS" value={stats?.requests.toLocaleString()??"—"}/></div><div className="mt-6 rounded-xl bg-black/30 p-3">{stats&&period==="today"?<HourBars hourly={stats.hourly}/>:<ActivityGrid daily={stats?stats.daily:previewDaily}/>}</div><p className="mt-5 text-xs text-white/40">MADE WITH CURIOSITY ✳</p></div>}</div>
     </section>
