@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { pickStyleSamples, analyze, dropAutomated, isInPeriod, localDateKey, parseSessionJsonl, type Period, type WrappedStats } from "@/lib/codex";
+import { artifactCategory, fileChangesFromJsonl, pickStyleSamples, analyze, dropAutomated, isInPeriod, localDateKey, parseSessionJsonl, type Period, type WrappedStats } from "@/lib/codex";
 import WrappedCards from "./WrappedCards";
 import { ActivityGrid, HourBars, longestStreak } from "./ActivityGrid";
 
@@ -32,12 +32,14 @@ export default function Home() {
       const {decompress}=await import("@/lib/vendor/fzstd");
       const decoder=new TextDecoder();
       const collected:ReturnType<typeof parseSessionJsonl>=[];
+      const changed:ReturnType<typeof fileChangesFromJsonl>=[];
       for(let i=0;i<files.length;i++){
         const f=files[i];
         if(i%25===0){setProgress(`${i.toLocaleString()} / ${files.length.toLocaleString()}개 읽는 중…`);await new Promise(r=>setTimeout(r,0));}
         try{
           const raw=f.name.endsWith(".zst")?decoder.decode(decompress(new Uint8Array(await f.arrayBuffer()))):await f.text();
           for(const m of parseSessionJsonl(raw,f.webkitRelativePath||f.name)) if(m.role==="user") collected.push(m);
+          changed.push(...fileChangesFromJsonl(raw));
         }catch{/* skip unreadable files */}
       }
       setProgress("");
@@ -51,7 +53,11 @@ export default function Home() {
       setImportInfo({files:files.length,parsedRequests:parsedRequests.length,period:dates.length?`${dates[0]} ~ ${dates[dates.length-1]}`:"날짜 정보 없음"});
       setStyleSamples(pickStyleSamples(users.map(m=>m.text)));
       setSampleMessages(users.filter(m=>m.text).filter((_,i)=>i%Math.max(1,Math.floor(users.length/12))===0).slice(0,12).map(m=>m.text.slice(0,240)));
-      setStats(analyze(selected,new Set(users.map(m=>m.sessionId)).size,timeZone));setAiRecap(null);setShareUrl("");setShowCards(true);
+      const byCategory=new Map<string,Set<string>>();
+      for(const c of changed){ if(c.timestamp&&!isInPeriod(c.timestamp,period,timeZone)) continue; const k=artifactCategory(c.path); if(!byCategory.has(k)) byCategory.set(k,new Set()); byCategory.get(k)!.add(c.path); }
+      const analyzed=analyze(selected,new Set(users.map(m=>m.sessionId)).size,timeZone);
+      analyzed.buildTypes=[...byCategory].map(([name,paths])=>({name,count:paths.size})).sort((a,b)=>b.count-a.count).slice(0,5);
+      setStats(analyzed);setAiRecap(null);setShareUrl("");setShowCards(true);
     } catch(e) {setError(e instanceof Error?e.message:"파일을 읽지 못했어요.");} finally {setBusy(false); if(input.current)input.current.value="";}
   }
   async function importLocalHistory(){setBusy(true);setError("");try{const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;const res=await fetch("/api/local-import",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({timeZone,period}),cache:"no-store"});const data=await res.json();if(!res.ok)throw new Error(data.error||"Codex 기록을 읽지 못했어요.");const imported=data.stats as Omit<WrappedStats,"messages">;const samples=(data.sampleMessages as {text:string}[]).map(x=>x.text);setStats({...imported,messages:[]});setSampleMessages(samples);setStyleSamples(Array.isArray(data.styleSamples)?data.styleSamples:[]);setImportInfo({files:1,parsedRequests:imported.requests,period:String(data.period||"날짜 정보 없음")});setAiRecap(null);setShareUrl("");setShowCards(true);}catch(e){setError(e instanceof Error?e.message:"Codex 로컬 기록을 읽지 못했어요.");}finally{setBusy(false)}}

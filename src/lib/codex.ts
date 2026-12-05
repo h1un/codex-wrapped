@@ -98,6 +98,43 @@ function messageText(content: unknown): string {
   return content.map((part) => { const item = asRecord(part); return item && typeof item.text === "string" ? item.text : ""; }).filter(Boolean).join("\n");
 }
 
+/** Broad category for a changed file path (paths themselves never leave this device). */
+export function artifactCategory(path: string): string {
+  const p = path.toLowerCase();
+  if (/\.(tsx?|jsx?|vue|svelte|html|css|scss)$/.test(p)) return "웹·앱 화면과 기능";
+  if (/\.(md|mdx|txt|rst|pdf)$/.test(p)) return "문서와 콘텐츠";
+  if (/\.(sql|prisma|csv|jsonl?)$/.test(p) || /schema|migration|database/.test(p)) return "데이터와 데이터베이스";
+  if (/\.(ya?ml|toml|ini|env|sh|dockerfile)$/.test(p) || /config|workflow/.test(p)) return "설정과 자동화";
+  if (/\.(png|jpe?g|svg|webp|gif|mp4|mov)$/.test(p)) return "이미지와 미디어";
+  return "기타 파일";
+}
+
+/** Files Codex changed in one session JSONL: FileChange / patch events, plus apply_patch headers as a fallback. */
+export function fileChangesFromJsonl(raw: string): { path: string; timestamp: string }[] {
+  const out: { path: string; timestamp: string }[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.includes("File") && !line.includes("changes")) continue;
+    let event: JsonRecord;
+    try { event = JSON.parse(line) as JsonRecord; } catch { continue; }
+    if (event.type === "session_meta") { const source = asRecord(event.payload)?.source; if (source && typeof source === "object") return []; continue; }
+    const ts = typeof event.timestamp === "string" ? event.timestamp : "";
+    const payload = asRecord(event.payload);
+    if (!payload) continue;
+    const item = asRecord(payload.item);
+    const changes = item && /^filechange$/i.test(String(item.type)) ? item.changes : (payload.type === "patch_apply_end" || payload.type === "patch_apply_begin") ? payload.changes : null;
+    if (changes && typeof changes === "object") {
+      const paths = Array.isArray(changes) ? changes.map(c => asRecord(c)?.path).filter((x): x is string => typeof x === "string") : Object.keys(changes);
+      for (const path of paths) out.push({ path, timestamp: ts });
+      continue;
+    }
+    if (payload.type === "custom_tool_call" || payload.type === "function_call") {
+      const text = typeof payload.input === "string" ? payload.input : typeof payload.arguments === "string" ? payload.arguments : "";
+      for (const m of text.matchAll(/\*\*\* (?:Add|Update|Delete) File: ([^\n\\"]+)/g)) out.push({ path: m[1].trim(), timestamp: ts });
+    }
+  }
+  return out;
+}
+
 export function parseSessionJsonl(raw: string, sessionId: string): NormalizedMessage[] {
   const result: NormalizedMessage[] = [];
   for (const line of raw.split(/\r?\n/)) {
@@ -211,7 +248,8 @@ export function analyze(messages: NormalizedMessage[], sessionCount: number, tim
   const urgencyRate = communication.urgency / Math.max(users.length,1);
   const problemRate = communication.problems / Math.max(users.length,1);
   const swearRate = speech.swears / Math.max(users.length,1);
-  const casualRate = speech.casual / Math.max(users.length,1);
-  const usageType = swearRate >= .03 ? "분노의 디버거형" : urgencyRate >= .08 ? "속도 중시 팀장형" : correctionRate >= .18 && praiseRate < .03 ? "엄격한 팀장형" : problemRate >= .12 ? "끈질긴 문제 해결사형" : praiseRate >= .08 ? "칭찬하는 협업형" : correctionRate >= .08 ? "꼼꼼한 반복 개선형" : casualRate >= .5 ? "Codex와 말 놓은 친구형" : "차분한 실용주의형";
+  const dominantWork = workTypes[0]?.name;
+  const workArchetype = dominantWork === "구현" ? "아이디어를 작동하는 화면으로 바꾸는 메이커" : dominantWork === "디버깅" ? "오류의 실마리를 놓치지 않는 버그 헌터" : dominantWork === "설계" ? "큰 그림부터 그리는 설계자" : dominantWork === "리뷰" ? "마지막 한 줄까지 살피는 품질 감별사" : dominantWork === "문서·설명" ? "원리를 이해될 때까지 파고드는 탐험가" : "필요한 일을 차근차근 해결하는 실용가";
+  const usageType = swearRate >= .03 && problemRate >= .08 ? "에러와 끝까지 붙는 버그 헌터" : urgencyRate >= .08 ? "짧은 마감에도 완성을 노리는 스프린터" : correctionRate >= .18 && praiseRate < .03 ? "한 끗까지 되짚어 다듬는 완성주의자" : praiseRate >= .08 ? "칭찬으로 협업을 키우는 메이커" : workArchetype;
   return { sessions: sessionCount, requests: users.length, activeDays: days.size, nightRequests, busiestDay, busiestDayCount, peakHour, daily: Object.fromEntries(perDay), hourly: perHour, peakWindow, topUtterances, topWords: topWordsOf(users.map(m => m.text)), tones, speech, phrases, workTypes, buildTypes: null, communication, usageType, messages };
 }
