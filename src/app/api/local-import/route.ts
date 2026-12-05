@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { analyze, cleanUserText, dropAutomated, isInPeriod, localDateKey, type NormalizedMessage, type Period } from "@/lib/codex";
+import { analyze, cleanUserText, pickStyleSamples, dropAutomated, isInPeriod, localDateKey, type NormalizedMessage, type Period } from "@/lib/codex";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -86,7 +86,7 @@ export async function POST(request: Request) {
     const { messages: _localOnly, ...stats } = result;
     const sampleMessages = messages.filter((m) => m.text).filter((_, i) => i % Math.max(1, Math.floor(messages.length / 12)) === 0).slice(0, 12).map(({ text, timestamp }) => ({ text: text.slice(0, 240), timestamp }));
     const dates = messages.map((m) => localDateKey(m.timestamp, timeZone)).filter(Boolean).sort();
-    return NextResponse.json({ stats, sampleMessages, period: `${dates[0]} ~ ${dates[dates.length-1]}`, source: "desktop-history-db" }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ stats, sampleMessages, styleSamples: pickStyleSamples(messages.map(m => m.text)), period: `${dates[0]} ~ ${dates[dates.length-1]}`, source: "desktop-history-db" }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "Codex 로컬 기록을 읽지 못했어요. Codex 앱이 이 기록 파일을 사용 중인지 확인해 주세요." }, { status: 500 });
   } finally { db?.close(); }

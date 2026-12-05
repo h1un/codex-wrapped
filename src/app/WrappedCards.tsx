@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { Period, WrappedStats } from "@/lib/codex";
 import { ActivityGrid, HourBars, longestStreak } from "./ActivityGrid";
 
-type AiRecap = { profile: { type: string; analysis: string }; letter: string; comments?: { tone: string | null; time: string | null } } | null;
+type AiRecap = { profile: { type: string; analysis: string }; letter: string; comments?: { tone: string | null; time: string | null; style?: string | null } } | null;
 type Props = {
   stats: WrappedStats;
   period: Period;
@@ -154,7 +154,7 @@ export default function WrappedCards({ stats, period, periodLabel, aiRecap, aiBu
             {!top.length && <p className="text-2xl text-white/60">특별한 말버릇 없이 담백했어요.</p>}
           </div>
           {rest.length > 0 && <div className="mt-6 flex flex-wrap gap-2">{rest.map(w => <span key={w.text} className="rounded-full bg-white/[.08] px-4 py-2 text-base text-white/75">{w.text} <small className="text-white/45">{w.count}</small></span>)}</div>}
-          <p className={`mt-10 whitespace-pre-line text-3xl font-bold leading-snug md:text-5xl ${aiRecap?.comments?.tone ? "animate-[reveal_.7s_ease-out]" : ""}`}>{aiRecap?.comments?.tone ?? (useWords ? `“${words[0].text}”, 올해 당신의 입버릇.` : toneLine(stats.tones))}</p>
+          {aiRecap?.comments?.style ? <div className="mt-10 animate-[reveal_.7s_ease-out] rounded-3xl bg-black/25 p-6 backdrop-blur md:p-8"><p className="text-sm font-semibold text-pink-200">Codex가 본 당신의 말투</p><p className="mt-3 text-2xl font-bold leading-relaxed md:text-3xl">{aiRecap.comments.style}</p></div> : <p className={`mt-10 whitespace-pre-line text-3xl font-bold leading-snug md:text-5xl ${aiRecap?.comments?.tone ? "animate-[reveal_.7s_ease-out]" : ""}`}>{aiRecap?.comments?.tone ?? (useWords ? `“${words[0].text}”, 올해 당신의 입버릇.` : toneLine(stats.tones))}</p>}
           <p className="mt-5 text-sm text-white/40">그 단어가 들어간 요청 수예요. 긴 붙여넣기 글은 제외했어요.</p>
         </div>
       );

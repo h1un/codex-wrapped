@@ -57,6 +57,14 @@ export function isInjectedContext(text: string): boolean {
  * Returns only what the person actually typed. Codex wraps user messages with IDE context,
  * in-app browser state, voice transcripts, etc.; strip those and keep the real request.
  */
+/** Up to 60 short messages spread across the period, for the AI's free-form impression of how the person talks. */
+export function pickStyleSamples(texts: string[], limit = 60): string[] {
+  const short = texts.map(t => t.trim()).filter(t => t.length >= 2 && t.length <= 80 && !t.includes("\n"));
+  if (short.length <= limit) return short;
+  const step = short.length / limit;
+  return Array.from({ length: limit }, (_, i) => short[Math.floor(i * step)]);
+}
+
 export function cleanUserText(raw: string): string {
   let t = raw;
   const marker = t.search(/##\s*My request for Codex:?/i);
