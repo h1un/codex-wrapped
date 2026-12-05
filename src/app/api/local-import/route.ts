@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV === "production") return NextResponse.json({ error: "이 연결은 이 Mac에서 로컬로 실행할 때만 사용할 수 있어요." }, { status: 404 });
+  if (process.env.NODE_ENV === "production") return NextResponse.json({ error: "이 연결은 이 기기에서 로컬로 실행할 때만 사용할 수 있어요." }, { status: 404 });
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");
   if (!origin || !host || new URL(origin).host !== host || !["localhost", "127.0.0.1"].includes(new URL(origin).hostname)) return NextResponse.json({ error: "로컬 앱에서만 Codex 기록을 읽을 수 있어요." }, { status: 403 });
@@ -20,7 +20,8 @@ export async function POST(request: Request) {
     if (typeof body.timeZone === "string") { Intl.DateTimeFormat("en", { timeZone: body.timeZone }); timeZone = body.timeZone; }
     if (body.period === "today") period = "today";
   } catch { return NextResponse.json({ error: "시간대 정보를 읽지 못했어요." }, { status: 400 }); }
-  const dbPath = process.env.CODEX_HISTORY_DB_PATH || join(homedir(), ".codex", "thread_history_1.sqlite");
+  const codexHome = process.env.CODEX_HOME || join(homedir(), ".codex");
+  const dbPath = process.env.CODEX_HISTORY_DB_PATH || join(codexHome, "thread_history_1.sqlite");
   if (!existsSync(dbPath)) return NextResponse.json({ error: "Codex 기록 DB를 찾지 못했어요. Codex 데스크톱 앱에서 기록을 열어 둔 뒤 다시 시도해 주세요." }, { status: 404 });
   let db: DatabaseSync | undefined;
   try {
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
     sessions.clear(); for (const m of messages) sessions.add(m.sessionId);
     if (!messages.length) return NextResponse.json({ error: period === "today" ? "오늘 Codex에게 보낸 요청을 찾지 못했어요." : "Codex 기록 DB에서 2026년 사용자 메시지를 찾지 못했어요." }, { status: 404 });
     const result = analyze(messages, sessions.size, timeZone);
-    // File change events stay on this Mac. Only aggregate broad artifact categories;
+    // File change events stay on this device. Only aggregate broad artifact categories;
     // never return paths, diffs, or file names to the browser.
     const changedByCategory = new Map<string, Set<string>>();
     const artifactRows = db.prepare("SELECT thread_id, created_at_ms, item_json FROM thread_items WHERE item_type = 'fileChange'").all() as { thread_id: string; created_at_ms: number; item_json: string }[];
